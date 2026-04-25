@@ -80,7 +80,7 @@ class icl_loss(nn.Module):
         temperature = self.tau
         alpha = self.weight
         # 2
-        n_view = self.n_view
+        n_view = self.n_view    #这里的view是什么？两个知识库中的对齐实体视为不同的视图，最大化同一实体在不同视图中的相似度，最小化与其他实体的相似度
         LARGE_NUM = 1e9
         hidden1, hidden2 = zis, zjs
         batch_size = hidden1.shape[0]
@@ -99,6 +99,7 @@ class icl_loss(nn.Module):
             labels_2 = F.one_hot(torch.arange(start=0, end=batch_size, dtype=torch.int64), num_classes=num_classes_2).float()
             labels_2 = labels_2.cuda()
 
+        #自相似性屏蔽
         masks = F.one_hot(torch.arange(start=0, end=batch_size, dtype=torch.int64), num_classes=batch_size)
         masks = masks.cuda().float()
         logits_aa = torch.matmul(hidden1, torch.transpose(hidden1_large, 0, 1)) / temperature

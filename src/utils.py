@@ -209,16 +209,16 @@ def pairwise_distances(x, y=None):
 
 
 def normalize_adj(mx):
-    """Row-normalize sparse matrix"""
+    """Row-normalize sparse matrix""" #对称归一化，同时对行和列归一化，保持对称性
     rowsum = np.array(mx.sum(1))
     r_inv_sqrt = np.power(rowsum, -0.5).flatten()
-    r_inv_sqrt[np.isinf(r_inv_sqrt)] = 0.
+    r_inv_sqrt[np.isinf(r_inv_sqrt)] = 0.#处理无穷大值，避免除0错误，因为0开逆平方根会变成无穷大
     r_mat_inv_sqrt = sp.diags(r_inv_sqrt)
     return mx.dot(r_mat_inv_sqrt).transpose().dot(r_mat_inv_sqrt)
 
 
 def normalize_features(mx):
-    """Row-normalize sparse matrix"""
+    """Row-normalize sparse matrix""" #行归一化，每行元素除以该行的和
     rowsum = np.array(mx.sum(1))
     r_inv = np.power(rowsum, -1).flatten()
     r_inv[np.isinf(r_inv)] = 0.
@@ -332,11 +332,11 @@ def get_adjr(ent_size, triples, norm=False):
             M[(tri[0], tri[2])] = 0
         M[(tri[0], tri[2])] += 1
     ind, val = [], []
-    for (fir, sec) in M:
+    for (fir, sec) in M:#这样遍历字典只会遍历key，即实体对（fir, sec）
         ind.append((fir, sec))
         ind.append((sec, fir))
-        val.append(M[(fir, sec)])
-        val.append(M[(fir, sec)])
+        val.append(M[(fir, sec)])   # 正向边权重
+        val.append(M[(fir, sec)])   # 反向边权重，两个要保持一致
 
     for i in range(ent_size):
         ind.append((i, i))
@@ -345,7 +345,7 @@ def get_adjr(ent_size, triples, norm=False):
     if norm:
         ind = np.array(ind, dtype=np.int32)
         val = np.array(val, dtype=np.float32)
-        adj = sp.coo_matrix((val, (ind[:, 0], ind[:, 1])), shape=(ent_size, ent_size), dtype=np.float32)
+        adj = sp.coo_matrix((val, (ind[:, 0], ind[:, 1])), shape=(ent_size, ent_size), dtype=np.float32)#使用 SciPy 库创建 COO 格式的稀疏矩阵
         # 1. normalize_adj
         # 2. Convert a scipy sparse matrix to a torch sparse tensor
         # pdb.set_trace()

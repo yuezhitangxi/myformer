@@ -53,12 +53,7 @@ class Runner:
                 self.model_sync()
             else:
                 self.model_list = [self.model]
-            if self.args.il:
-                assert self.args.il_start < self.args.epoch
-                train_epoch_1_stage = self.args.il_start
-            else:
-                train_epoch_1_stage = self.args.epoch
-            self.optim_init(self.args, total_epoch=train_epoch_1_stage)
+            self.optim_init(self.args)
 
     def model_sync(self):
         folder = osp.join(self.args.data_path, "tmp")
@@ -114,7 +109,7 @@ class Runner:
             self.test_right = torch.LongTensor(self.test_ill[:, 1].squeeze()).cuda()
 
         self.eval_sampler = None
-        if self.args.dist and not self.args.only_test:
+        if self.args.dist and not self.args.only_test:#使用 torch.utils.data.distributed.DistributedSampler 确保在多进程训练中，每个进程处理不同的数据子集
             self.train_sampler = torch.utils.data.distributed.DistributedSampler(self.train_set)
             self.eval_sampler = torch.utils.data.distributed.DistributedSampler(self.eval_set)
             if self.test_set is not None:
@@ -144,10 +139,10 @@ class Runner:
         train_dataloader = DataLoader(
             train_set,
             sampler=train_sampler,
-            pin_memory=True,
+            pin_memory=True,#将数据直接加载到 CUDA 固定内存中，加速数据传输到 GPU
             num_workers=self.args.workers,
-            persistent_workers=True,  # True
-            drop_last=True,
+            persistent_workers=True,  # True保持工作线程存活，避免每个 epoch 重新创建线程的开销
+            drop_last=True,#在最后一个 epoch 中，如果数据量不足一个批次，不使用最后一个批次
             batch_size=batch_size,
             collate_fn=collator
         )
@@ -176,14 +171,12 @@ class Runner:
         self.loss_item = 99999.
         self.step = 1
         self.epoch = 0
-        self.new_links = []
         self.best_model_wts = None
 
         self.best_mrr = 0
 
         self.early_stop_init = 1000
         self.early_stop_count = self.early_stop_init
-        self.stage = 0
 
         with tqdm(total=self.args.epoch) as _tqdm:
             for i in range(self.args.epoch):
@@ -192,32 +185,6 @@ class Runner:
                     self.train_sampler.set_epoch(i)
                 # -------------------------------
                 self.epoch = i
-                if self.args.il and (self.epoch == self.args.il_start and self.stage == 0) or (self.early_stop_count <= 0 and self.epoch <= self.args.il_start):
-                    if self.early_stop_count <= 0:
-                        logger.info(f"Early stop in epoch {self.epoch}... Begin iteration....")
-                    self.stage = 1
-                    self.early_stop_init = 2000
-                    self.early_stop_count = self.early_stop_init
-
-                    self.eval_epoch = 1
-
-                    self.step = 1
-                    self.args.lr = self.args.lr / 5
-                    self.optim_init(self.args, total_epoch=(self.args.epoch - self.args.il_start) * 3)
-                    if self.best_model_wts is not None:
-                        self.logger.info("load from the best model before IL... ")
-                        self.model.load_state_dict(self.best_model_wts)
-                    name = self._save_name_define()
-                    self.test(save_name=f"{name}_test_ep{self.args.epoch}_no_iter")
-                    if self.rank == 0:
-                        if not self.args.only_test and self.args.save_model:
-                            self._save_model(self.model, input_name=f"{name}_non_iter")
-
-                if self.stage == 1 and (self.epoch + 1) % self.args.semi_learn_step == 0 and self.args.il:
-                    self.il_for_ea()
-
-                if self.stage == 1 and (self.epoch + 1) % (self.args.semi_learn_step * 10) == 0 and len(self.new_links) != 0 and self.args.il:
-                    self.il_for_data_ref()
 
                 self.train(_tqdm)
                 self.loss_log.update(self.curr_loss)
@@ -227,9 +194,6 @@ class Runner:
                 if (i + 1) % self.args.eval_epoch == 0:
                     self.eval()
                 _tqdm.update(1)
-                if self.stage == 1 and self.early_stop_count <= 0:
-                    logger.info(f"Early stop in epoch {self.epoch}")
-                    break
 
         name = self._save_name_define()
         if self.best_model_wts is not None:
@@ -242,31 +206,10 @@ class Runner:
             if not self.args.only_test and self.args.save_model:
                 self._save_model(self.model, input_name=name)
 
-    def il_for_ea(self):
-        with torch.no_grad():
-            if self.args.model_name in ["MEAformer"]:
-                final_emb, weight_norm = self.model.joint_emb_generat()
-            else:
-                final_emb = self.model.joint_emb_generat()
-            final_emb = F.normalize(final_emb)
-            self.new_links = self.model.Iter_new_links(self.epoch, self.non_train["left"], final_emb, self.non_train["right"], new_links=self.new_links)
-            if (self.epoch + 1) % (self.args.semi_learn_step * 5) == 0:
-                self.logger.info(f"[epoch {self.epoch}] #links in candidate set: {len(self.new_links)}")
-
-    def il_for_data_ref(self):
-        self.non_train["left"], self.non_train["right"], self.train_ill, self.new_links = self.model.data_refresh(
-            self.logger, self.train_ill, self.test_ill_, self.non_train["left"], self.non_train["right"], new_links=self.new_links)
-        set_seed(self.args.random_seed)
-        self.train_set = EADataset(self.train_ill)
-        self.dataloader_init(train_set=self.train_set)
-        # one time train
-
     def _save_name_define(self):
         prefix = ""
         if self.args.dist:
             prefix = f"dist_{prefix}"
-        if self.args.il:
-            prefix = f"il{self.args.epoch-self.args.il_start}_b{self.args.il_start}_{prefix}"
         name = f'{self.args.exp_id}_{prefix}'
         return name
 
@@ -411,15 +354,15 @@ class Runner:
                 save_name = self.args.model_name
             save_pred_path = osp.join(self.args.data_path, self.args.model_name, f"{save_name}_pred")
             os.makedirs(save_pred_path, exist_ok=True)
-            with open(osp.join(save_pred_path, f"{self.args.model_name}_{self.args.data_choice}_{self.args.data_split}_{self.args.data_rate}_ep{self.args.il_start}_pred.txt"), "w") as f:
+            with open(osp.join(save_pred_path, f"{self.args.model_name}_{self.args.data_choice}_{self.args.data_split}_{self.args.data_rate}_ep{self.args.epoch}_pred.txt"), "w") as f:
                 wr = csv.writer(f, dialect='excel')
                 wr.writerows(to_write)
             if w_normalized is not None:
-                with open(osp.join(save_pred_path, f"{self.args.model_name}_{self.args.data_choice}_{self.args.data_split}_{self.args.data_rate}_ep{self.args.il_start}_wight.json"), "w") as fp:
+                with open(osp.join(save_pred_path, f"{self.args.model_name}_{self.args.data_choice}_{self.args.data_split}_{self.args.data_rate}_ep{self.args.epoch}_wight.json"), "w") as fp:
                     json.dump(w_normalized.cpu().tolist(), fp)
             if weight_norm is not None:
                 wight_dic = {"all": weight_norm.cpu(), "left": weight_norm[test_left].cpu(), "right": weight_norm[test_right].cpu()}
-                with open(osp.join(save_pred_path, f"{self.args.model_name}_{self.args.data_choice}_{self.args.data_split}_{self.args.data_rate}_ep{self.args.il_start}_wight_dic.pkl"), "wb") as fp:
+                with open(osp.join(save_pred_path, f"{self.args.model_name}_{self.args.data_choice}_{self.args.data_split}_{self.args.data_rate}_ep{self.args.epoch}_wight_dic.pkl"), "wb") as fp:
                     pickle.dump(wight_dic, fp)
 
         for idx in range(test_right.shape[0]):

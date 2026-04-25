@@ -24,7 +24,7 @@ class cfg():
         # torthlight
         parser.add_argument("--no_tensorboard", default=False, action="store_true")
         parser.add_argument("--exp_name", default="EA_exp", type=str, help="Experiment name")
-        parser.add_argument("--dump_path", default="dump/", type=str, help="Experiment dump path")
+        parser.add_argument("--dump_path", default="dump/", type=str, help="Experiment dump path")#实验结果保存路径
         parser.add_argument("--exp_id", default="001", type=str, help="Experiment ID")
         parser.add_argument("--random_seed", default=42, type=int)
         parser.add_argument("--data_path", default="mmkg", type=str, help="Experiment path")
@@ -40,7 +40,7 @@ class cfg():
 
         parser.add_argument('--workers', type=int, default=8)
         parser.add_argument('--accumulation_steps', type=int, default=1)
-        parser.add_argument("--scheduler", default="linear", type=str, choices=["linear", "cos", "fixed"])
+        parser.add_argument("--scheduler", default="linear", type=str, choices=["linear", "cos", "fixed"])#学习率调度器（linear、cos、fixed）
         parser.add_argument("--optim", default="adamw", type=str, choices=["adamw", "adam"])
         parser.add_argument('--lr', type=float, default=3e-5)
         parser.add_argument('--weight_decay', type=float, default=0.0001)

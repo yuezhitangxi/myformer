@@ -55,9 +55,10 @@ class GAT(nn.Module):
         if self.inst_norm:
             self.norm = nn.InstanceNorm1d(n_units[0], momentum=0.0, affine=True)
         self.layer_stack = nn.ModuleList()
-        self.diag = diag
+        self.diag = diag #是否允许节点对自身的注意力
         for i in range(self.num_layer):
             f_in = n_units[i] * n_heads[i - 1] if i else n_units[i]
+            #因为在官方实现的GAT中,需要设置输入输出的维度，其中输入的维度就是正常的维度，但是输出的维度是每个头的维度，所以对于下一层的输入维度，是上一层的输出维度乘以上一层头的数量
             self.layer_stack.append(MultiHeadGraphAttention(n_heads[i], f_in, n_units[i + 1], attn_dropout, diag, nn.init.ones_, False))
 
     def forward(self, x, adj):

@@ -21,7 +21,7 @@ class MEAformer(nn.Module):
         super().__init__()
         self.kgs = kgs
         self.args = args
-        self.img_features = F.normalize(torch.FloatTensor(kgs["images_list"])).cuda()
+        self.img_features = F.normalize(torch.FloatTensor(kgs["images_list"])).cuda()#对特征进行 L2 归一化，使得每个特征向量的长度为1，增强模型的稳定性和性能
         self.input_idx = kgs["input_idx"].cuda()
         self.adj = kgs["adj"].cuda()
         self.rel_features = torch.Tensor(kgs["rel_features"]).cuda()
@@ -34,7 +34,7 @@ class MEAformer(nn.Module):
 
         img_dim = self._get_img_dim(kgs)
 
-        char_dim = kgs["char_features"].shape[1] if self.char_features is not None else 100
+        char_dim = kgs["char_features"].shape[1] if self.char_features is not None else 100#m没有的话为啥还设置为100维？因为在 MultiModalEncoder 中，如果 char_features 为空，则会创建一个全零的 char_emb，维度为 100，所以这里设置 char_dim 为 100，以保持一致性。
 
         self.multimodal_encoder = MultiModalEncoder(args=self.args,
                                                     ent_num=kgs["ent_num"],
@@ -155,44 +155,3 @@ class MEAformer(nn.Module):
         elif isinstance(kgs["images_list"], np.ndarray) or torch.is_tensor(kgs["images_list"]):
             img_dim = kgs["images_list"].shape[1]
         return img_dim
-
-    def Iter_new_links(self, epoch, left_non_train, final_emb, right_non_train, new_links=[]):
-        if len(left_non_train) == 0 or len(right_non_train) == 0:
-            return new_links
-        distance_list = []
-        for i in np.arange(0, len(left_non_train), 1000):
-            d = pairwise_distances(final_emb[left_non_train[i:i + 1000]], final_emb[right_non_train])
-            distance_list.append(d)
-        distance = torch.cat(distance_list, dim=0)
-        preds_l = torch.argmin(distance, dim=1).cpu().numpy().tolist()
-        preds_r = torch.argmin(distance.t(), dim=1).cpu().numpy().tolist()
-        del distance_list, distance, final_emb
-        if (epoch + 1) % (self.args.semi_learn_step * 5) == self.args.semi_learn_step:
-            new_links = [(left_non_train[i], right_non_train[p]) for i, p in enumerate(preds_l) if preds_r[p] == i]
-        else:
-            new_links = [(left_non_train[i], right_non_train[p]) for i, p in enumerate(preds_l) if (preds_r[p] == i) and ((left_non_train[i], right_non_train[p]) in new_links)]
-
-        return new_links
-
-    def data_refresh(self, logger, train_ill, test_ill_, left_non_train, right_non_train, new_links=[]):
-        if len(new_links) != 0 and (len(left_non_train) != 0 and len(right_non_train) != 0):
-            new_links_select = new_links
-            train_ill = np.vstack((train_ill, np.array(new_links_select)))
-            num_true = len([nl for nl in new_links_select if nl in test_ill_])
-            # remove from left/right_non_train
-            for nl in new_links_select:
-                left_non_train.remove(nl[0])
-                right_non_train.remove(nl[1])
-
-            if self.args.rank == 0:
-                logger.info(f"#new_links_select:{len(new_links_select)}")
-                logger.info(f"train_ill.shape:{train_ill.shape}")
-                logger.info(f"#true_links: {num_true}")
-                logger.info(f"true link ratio: {(100 * num_true / len(new_links_select)):.1f}%")
-                logger.info(f"#entity not in train set: {len(left_non_train)} (left) {len(right_non_train)} (right)")
-
-            new_links = []
-        else:
-            logger.info("len(new_links) is 0")
-
-        return left_non_train, right_non_train, train_ill, new_links

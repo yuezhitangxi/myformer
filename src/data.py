@@ -52,12 +52,12 @@ def load_eva_data(logger, args):
     file_dir = osp.join(args.data_path, args.data_choice, args.data_split)
     lang_list = [1, 2]
     ent2id_dict, ills, triples, r_hs, r_ts, ids = read_raw_data(file_dir, lang_list)
-    e1 = os.path.join(file_dir, 'ent_ids_1')
-    e2 = os.path.join(file_dir, 'ent_ids_2')
-    left_ents = get_ids(e1)
-    right_ents = get_ids(e2)
-    ENT_NUM = len(ent2id_dict)
-    REL_NUM = len(r_hs)
+    e1 = os.path.join(file_dir, 'ent_ids_1')  
+    e2 = os.path.join(file_dir, 'ent_ids_2')  
+    left_ents = get_ids(e1) #list,图谱1所有的实体ID
+    right_ents = get_ids(e2) #list,图谱2所有的实体ID
+    ENT_NUM = len(ent2id_dict) #实体总数
+    REL_NUM = len(r_hs) #关系总数
     np.random.shuffle(ills)
     if "V1" in file_dir:
         split = "norm"
@@ -72,6 +72,7 @@ def load_eva_data(logger, args):
         split = file_dir.split("/")[-1]
         img_vec_path = osp.join(args.data_path, "pkls", args.data_split + "_GA_id_img_feature_dict.pkl")
 
+    #img_vec_path就是数据集对应的图像特征文件路径，里面是一个字典，键是实体ID，值是图像特征向量
     assert osp.exists(img_vec_path)
     img_features = load_img(logger, ENT_NUM, img_vec_path)
     logger.info(f"image feature shape:{img_features.shape}")
@@ -136,11 +137,12 @@ def load_eva_data(logger, args):
     logger.info("-------------------------")
 
     eval_ill = None
-    input_idx = torch.LongTensor(np.arange(ENT_NUM))
+    input_idx = torch.LongTensor(np.arange(ENT_NUM)) #使用LongTensor类型的输入索引，因为ENT_NUM通常是一个较大的整数，使用LongTensor可以确保索引的正确性和效率。
     adj = get_adjr(ENT_NUM, triples, norm=True)
     # pdb.set_trace()
     train_ill = EADataset(train_ill)
     test_ill = EADataset(test_ill)
+    #其实train_ill和test_ill就是实体对列表
 
     return {
         'ent_num': ENT_NUM,
@@ -303,6 +305,7 @@ def read_raw_data(file_dir, lang=[1, 2]):
     print('loading raw data...')
 
     def read_file(file_paths):
+        #读的是ill_ent_ids文件，里面是对齐的id
         tups = []
         for file_path in file_paths:
             with open(file_path, "r", encoding="utf-8") as fr:
@@ -312,6 +315,7 @@ def read_raw_data(file_dir, lang=[1, 2]):
         return tups
 
     def read_dict(file_paths):
+        #读的是ent_ids_1和ent_ids_2文件，里面是实体名称和id的对应关系，还有triples_1和triples_2文件，里面是三元组的id表示
         ent2id_dict = {}
         ids = []
         for file_path in file_paths:
@@ -332,8 +336,8 @@ def read_raw_data(file_dir, lang=[1, 2]):
             r_hs[r] = set()
         if r not in r_ts:
             r_ts[r] = set()
-        r_hs[r].add(h)
-        r_ts[r].add(t)
+        r_hs[r].add(h) #字典，键是关系ID，值是该关系作为头实体的所有实体ID的集合
+        r_ts[r].add(t) #字典，键是关系ID，值是该关系作为尾实体的所有实体ID的集合
     assert len(r_hs) == len(r_ts)
     return ent2id_dict, ills, triples, r_hs, r_ts, ids
 
@@ -377,7 +381,7 @@ def load_attr(fns, e, ent2id, topA=1000):
         with open(fn, 'r', encoding='utf-8') as f:
             for line in f:
                 th = line[:-1].split('\t')
-                if th[0] not in ent2id:
+                if th[0] not in ent2id:#training_attrs每一行数据的第一个是实体名称，其他的是属性名称
                     continue
                 for i in range(1, len(th)):
                     if th[i] not in cnt:
@@ -399,6 +403,7 @@ def load_attr(fns, e, ent2id, topA=1000):
                     for i in range(1, len(th)):
                         if th[i] in attr2id:
                             attr[ent2id[th[0]]][attr2id[th[i]]] = 1.0
+    #返回一个矩阵，行数为实体数量（用id检索），列数为属性数量（只考虑出现频率最高的topA个属性），值为0或1，表示该实体是否具有该属性。
     return attr
 
 
@@ -415,6 +420,7 @@ def load_relation(e, KG, topR=1000):
         if r in rel_index_dict:
             rel_mat[h][rel_index_dict[r]] += 1.
             rel_mat[o][rel_index_dict[r]] += 1.
+    # 返回构建好的实体-关系矩阵，其中每行对应一个实体，每列对应一个关系，值表示该实体与该关系的连接数（即该实体作为头实体或尾实体参与该关系的三元组数量）。只考虑了出现频率最高的topR个关系，其他关系被忽略。
     return np.array(rel_mat)
 
 
